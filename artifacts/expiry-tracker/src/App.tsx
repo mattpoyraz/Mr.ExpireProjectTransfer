@@ -7,16 +7,15 @@ import Dashboard from "@/pages/dashboard";
 import ProductsList from "@/pages/products-list";
 import BarcodeScanner from "@/pages/barcode-scanner";
 import Alerts from "@/pages/alerts";
+import Tasks from "@/pages/tasks";
+import Settings from "@/pages/settings";
 import NotFound from "@/pages/not-found";
 
 const queryClient = new QueryClient();
 
-// Stubs for remaining pages
 const ProductForm = () => <div className="p-8">Yeni Ürün Ekle (Yapım Aşamasında)</div>;
 const ProductDetail = () => <div className="p-8">Ürün Detayı (Yapım Aşamasında)</div>;
 const Calendar = () => <div className="p-8">Takvim (Yapım Aşamasında)</div>;
-const Tasks = () => <div className="p-8">Görevler (Yapım Aşamasında)</div>;
-const Settings = () => <div className="p-8">Ayarlar (Yapım Aşamasında)</div>;
 
 function Router() {
   return (
