@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useParams, useLocation } from "wouter";
 import {
   useGetProduct, getGetProductQueryKey,
@@ -18,10 +18,11 @@ import {
   AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
   AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { ArrowLeft, Edit2, Trash2, Save, X, Package } from "lucide-react";
+import { ArrowLeft, Edit2, Trash2, Save, X, Package, Upload, Camera, ImageOff } from "lucide-react";
 import { Link } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { getStatusColor, getStatusLabel } from "@/lib/status-colors";
+import { PhotoLightbox, ClickablePhoto } from "@/components/photo-lightbox";
 import { format } from "date-fns";
 import { tr } from "date-fns/locale";
 
@@ -32,6 +33,7 @@ export default function ProductDetail() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const qc = useQueryClient();
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const productId = Number(id);
   const { data: product, isLoading, error } = useGetProduct(productId, {
@@ -46,6 +48,8 @@ export default function ProductDetail() {
   const [editing, setEditing] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
   const [editForm, setEditForm] = useState<Record<string, any>>({});
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
 
   const startEdit = () => {
     if (!product) return;
@@ -61,11 +65,34 @@ export default function ProductDetail() {
       shelfLocation: product.shelfLocation ?? "",
       storeOrWarehouse: product.storeOrWarehouse ?? "Mağaza",
       notes: product.notes ?? "",
+      photoUrl: product.photoUrl ?? "",
     });
+    setPhotoPreview(null);
     setEditing(true);
   };
 
-  const cancelEdit = () => setEditing(false);
+  const cancelEdit = () => {
+    setEditing(false);
+    setPhotoPreview(null);
+  };
+
+  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const dataUrl = ev.target?.result as string;
+      setPhotoPreview(dataUrl);
+      setEditForm((f) => ({ ...f, photoUrl: dataUrl }));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const removePhoto = () => {
+    setPhotoPreview(null);
+    setEditForm((f) => ({ ...f, photoUrl: "" }));
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
 
   const saveEdit = () => {
     if (!editForm.name?.trim() || !editForm.expiryDate) {
@@ -88,6 +115,7 @@ export default function ProductDetail() {
           shelfLocation: editForm.shelfLocation || null,
           storeOrWarehouse: editForm.storeOrWarehouse || null,
           notes: editForm.notes || null,
+          photoUrl: editForm.photoUrl || null,
         },
       },
       {
@@ -96,6 +124,7 @@ export default function ProductDetail() {
           qc.invalidateQueries({ queryKey: getListProductsQueryKey() });
           qc.invalidateQueries({ queryKey: ["/api/dashboard/summary"] });
           setEditing(false);
+          setPhotoPreview(null);
           toast({ title: "Ürün güncellendi" });
         },
         onError: () => {
@@ -148,8 +177,22 @@ export default function ProductDetail() {
     );
   }
 
+  // Which photo URL to show in view mode
+  const displayPhotoUrl = product.photoUrl;
+  // While editing: show newly picked preview, else the saved one
+  const editPhotoUrl = photoPreview ?? (editForm.photoUrl || null);
+
   return (
     <div className="space-y-6 max-w-2xl">
+      {/* Lightbox */}
+      {lightboxOpen && displayPhotoUrl && (
+        <PhotoLightbox
+          src={displayPhotoUrl}
+          alt={product.name}
+          onClose={() => setLightboxOpen(false)}
+        />
+      )}
+
       {/* Header */}
       <div className="flex items-start justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -200,10 +243,69 @@ export default function ProductDetail() {
         </div>
       </div>
 
-      {/* Photo */}
-      {product.photoUrl && (
+      {/* Photo — view mode */}
+      {!editing && displayPhotoUrl && (
         <Card className="overflow-hidden">
-          <img src={product.photoUrl} alt={product.name} className="w-full max-h-64 object-cover" />
+          <ClickablePhoto
+            src={displayPhotoUrl}
+            alt={product.name}
+            className="w-full max-h-72"
+            onClick={() => setLightboxOpen(true)}
+          />
+          <p className="text-center text-xs text-muted-foreground py-2">
+            Büyütmek için fotoğrafa tıklayın
+          </p>
+        </Card>
+      )}
+
+      {/* No photo placeholder — view mode */}
+      {!editing && !displayPhotoUrl && (
+        <Card className="p-6 flex flex-col items-center gap-2 text-muted-foreground border-dashed">
+          <ImageOff className="w-8 h-8 opacity-30" />
+          <p className="text-sm">Fotoğraf eklenmemiş</p>
+          <Button variant="outline" size="sm" onClick={startEdit}>
+            <Upload className="w-4 h-4 mr-2" />
+            Fotoğraf Ekle
+          </Button>
+        </Card>
+      )}
+
+      {/* Photo — edit mode */}
+      {editing && (
+        <Card className="p-4">
+          <p className="text-sm font-medium mb-3">Ürün Fotoğrafı</p>
+          <div className="flex items-start gap-4">
+            <div
+              className="w-28 h-28 rounded-lg border-2 border-dashed border-muted-foreground/30 flex items-center justify-center bg-muted/30 overflow-hidden cursor-pointer hover:border-primary transition-colors shrink-0"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {editPhotoUrl ? (
+                <img src={editPhotoUrl} alt="Ürün" className="w-full h-full object-cover" />
+              ) : (
+                <Camera className="w-8 h-8 text-muted-foreground/40" />
+              )}
+            </div>
+            <div className="flex flex-col gap-2 justify-center">
+              <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
+                <Upload className="w-4 h-4 mr-2" />
+                {editPhotoUrl ? "Fotoğrafı Değiştir" : "Fotoğraf Seç"}
+              </Button>
+              {editPhotoUrl && (
+                <Button type="button" variant="ghost" size="sm" className="text-red-500" onClick={removePhoto}>
+                  <X className="w-4 h-4 mr-1" />
+                  Fotoğrafı Kaldır
+                </Button>
+              )}
+              <p className="text-xs text-muted-foreground">JPG, PNG, WebP desteklenir.</p>
+            </div>
+          </div>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={handlePhotoChange}
+          />
         </Card>
       )}
 

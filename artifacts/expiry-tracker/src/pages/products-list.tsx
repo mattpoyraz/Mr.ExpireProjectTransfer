@@ -7,12 +7,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { Search, Plus, FilterX } from "lucide-react";
+import { Search, Plus, FilterX, ImageOff } from "lucide-react";
 import { getStatusColor, getStatusLabel } from "@/lib/status-colors";
+import { PhotoLightbox } from "@/components/photo-lightbox";
 
 export default function ProductsList() {
   const [params, setParams] = useState<ListProductsParams>({});
   const [searchInput, setSearchInput] = useState("");
+  const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
 
   const { data: products, isLoading } = useListProducts(params, {
     query: { queryKey: getListProductsQueryKey(params) }
@@ -34,6 +36,10 @@ export default function ProductsList() {
 
   return (
     <div className="space-y-6">
+      {lightboxSrc && (
+        <PhotoLightbox src={lightboxSrc} onClose={() => setLightboxSrc(null)} />
+      )}
+
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Ürünler</h1>
@@ -49,8 +55,8 @@ export default function ProductsList() {
 
       <Card className="p-4 flex flex-col sm:flex-row gap-4">
         <form onSubmit={handleSearch} className="flex-1 flex gap-2">
-          <Input 
-            placeholder="Ürün adı, barkod..." 
+          <Input
+            placeholder="Ürün adı, barkod..."
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
           />
@@ -81,6 +87,7 @@ export default function ProductsList() {
         <Table>
           <TableHeader className="bg-muted/50">
             <TableRow>
+              <TableHead className="w-14">Foto</TableHead>
               <TableHead>Ürün Adı</TableHead>
               <TableHead>Barkod</TableHead>
               <TableHead>Kategori</TableHead>
@@ -92,25 +99,48 @@ export default function ProductsList() {
           <TableBody>
             {isLoading ? (
               <TableRow>
-                <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
+                <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
                   Yükleniyor...
                 </TableCell>
               </TableRow>
             ) : products?.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
+                <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
                   Ürün bulunamadı.
                 </TableCell>
               </TableRow>
             ) : (
               products?.map(product => (
                 <TableRow key={product.id}>
+                  {/* Thumbnail */}
+                  <TableCell className="py-2">
+                    {product.photoUrl ? (
+                      <button
+                        onClick={() => setLightboxSrc(product.photoUrl!)}
+                        className="relative w-10 h-10 rounded-md overflow-hidden border border-border group cursor-zoom-in shrink-0"
+                        title="Fotoğrafı büyüt"
+                      >
+                        <img
+                          src={product.photoUrl}
+                          alt={product.name}
+                          className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-200"
+                        />
+                      </button>
+                    ) : (
+                      <div className="w-10 h-10 rounded-md border border-dashed border-border flex items-center justify-center bg-muted/30">
+                        <ImageOff className="w-4 h-4 text-muted-foreground/40" />
+                      </div>
+                    )}
+                  </TableCell>
                   <TableCell className="font-medium">
                     <Link href={`/products/${product.id}`} className="hover:underline">
                       {product.name}
                     </Link>
+                    {product.brand && (
+                      <p className="text-xs text-muted-foreground">{product.brand}</p>
+                    )}
                   </TableCell>
-                  <TableCell>{product.barcode || "-"}</TableCell>
+                  <TableCell className="font-mono text-sm">{product.barcode || "-"}</TableCell>
                   <TableCell>{product.categoryName || "-"}</TableCell>
                   <TableCell>{new Date(product.expiryDate).toLocaleDateString("tr-TR")}</TableCell>
                   <TableCell>
