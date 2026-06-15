@@ -8,14 +8,13 @@ import ProductsList from "@/pages/products-list";
 import ProductForm from "@/pages/product-form";
 import ProductDetail from "@/pages/product-detail";
 import BarcodeScanner from "@/pages/barcode-scanner";
+import CalendarPage from "@/pages/calendar";
 import Alerts from "@/pages/alerts";
 import Tasks from "@/pages/tasks";
 import Settings from "@/pages/settings";
 import NotFound from "@/pages/not-found";
 
 const queryClient = new QueryClient();
-
-const Calendar = () => <div className="p-8">Takvim (Yapım Aşamasında)</div>;
 
 function Router() {
   return (
@@ -26,7 +25,7 @@ function Router() {
         <Route path="/products/new" component={ProductForm} />
         <Route path="/products/:id" component={ProductDetail} />
         <Route path="/barcode" component={BarcodeScanner} />
-        <Route path="/calendar" component={Calendar} />
+        <Route path="/calendar" component={CalendarPage} />
         <Route path="/alerts" component={Alerts} />
         <Route path="/tasks" component={Tasks} />
         <Route path="/settings" component={Settings} />

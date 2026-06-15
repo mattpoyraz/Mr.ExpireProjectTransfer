@@ -37,6 +37,7 @@ export default function ProductForm() {
   const search = useSearch();
   const params = new URLSearchParams(search);
   const prefillBarcode = params.get("barcode") || "";
+  const prefillExpiryDate = params.get("expiryDate") || "";
 
   const [, setLocation] = useLocation();
   const { toast } = useToast();
@@ -50,7 +51,7 @@ export default function ProductForm() {
     categoryId: "",
     supplierId: "",
     purchaseDate: "",
-    expiryDate: "",
+    expiryDate: prefillExpiryDate,
     boxQuantity: "",
     shelfLocation: "",
     storeOrWarehouse: "Mağaza",
