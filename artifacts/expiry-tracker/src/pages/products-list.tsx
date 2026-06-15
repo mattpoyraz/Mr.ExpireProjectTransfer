@@ -7,14 +7,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { Search, Plus, FilterX, ImageOff } from "lucide-react";
+import { Search, Plus, FilterX, ImageOff, FileDown } from "lucide-react";
 import { getStatusColor, getStatusLabel } from "@/lib/status-colors";
 import { PhotoLightbox } from "@/components/photo-lightbox";
+import { exportProductsPDF } from "@/lib/export-pdf";
 
 export default function ProductsList() {
   const [params, setParams] = useState<ListProductsParams>({});
   const [searchInput, setSearchInput] = useState("");
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
+  const [pdfLoading, setPdfLoading] = useState(false);
 
   const { data: products, isLoading } = useListProducts(params, {
     query: { queryKey: getListProductsQueryKey(params) }
@@ -34,6 +36,31 @@ export default function ProductsList() {
     setSearchInput("");
   };
 
+  const getFilterLabel = () => {
+    const parts: string[] = [];
+    if (params.search) parts.push(`Arama: "${params.search}"`);
+    if (params.status) {
+      const labels: Record<string, string> = {
+        expired: "Süresi Geçmiş",
+        warning_7: "Kritik (≤7 gün)",
+        warning_14: "14 Gün Kaldı",
+        warning_30: "30 Gün Kaldı",
+        safe: "Güvenli",
+      };
+      parts.push(labels[params.status] ?? params.status);
+    }
+    return parts.length ? parts.join(", ") : "Tüm Ürünler";
+  };
+
+  const handleExportPDF = () => {
+    if (!products?.length) return;
+    setPdfLoading(true);
+    setTimeout(() => {
+      exportProductsPDF(products, getFilterLabel());
+      setPdfLoading(false);
+    }, 50);
+  };
+
   return (
     <div className="space-y-6">
       {lightboxSrc && (
@@ -45,12 +72,22 @@ export default function ProductsList() {
           <h1 className="text-3xl font-bold tracking-tight">Ürünler</h1>
           <p className="text-muted-foreground">Tüm ürünlerin listesi ve durumları.</p>
         </div>
-        <Link href="/products/new">
-          <Button>
-            <Plus className="w-4 h-4 mr-2" />
-            Yeni Ürün Ekle
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            onClick={handleExportPDF}
+            disabled={pdfLoading || !products?.length}
+          >
+            <FileDown className="w-4 h-4 mr-2" />
+            {pdfLoading ? "Hazırlanıyor..." : "PDF İndir"}
           </Button>
-        </Link>
+          <Link href="/products/new">
+            <Button>
+              <Plus className="w-4 h-4 mr-2" />
+              Yeni Ürün Ekle
+            </Button>
+          </Link>
+        </div>
       </div>
 
       <Card className="p-4 flex flex-col sm:flex-row gap-4">
