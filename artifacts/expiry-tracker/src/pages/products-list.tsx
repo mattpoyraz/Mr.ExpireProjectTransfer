@@ -52,13 +52,14 @@ export default function ProductsList() {
     return parts.length ? parts.join(", ") : "Tüm Ürünler";
   };
 
-  const handleExportPDF = () => {
+  const handleExportPDF = async () => {
     if (!products?.length) return;
     setPdfLoading(true);
-    setTimeout(() => {
-      exportProductsPDF(products, getFilterLabel());
+    try {
+      await exportProductsPDF(products, getFilterLabel());
+    } finally {
       setPdfLoading(false);
-    }, 50);
+    }
   };
 
   return (

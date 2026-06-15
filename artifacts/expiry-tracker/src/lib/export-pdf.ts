@@ -2,160 +2,182 @@ import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { Product } from "@workspace/api-client-react";
 
-// ── Brand colors ─────────────────────────────────────────────────────
+// Vite serves these as hashed asset URLs
+import fontRegularUrl from "@fontsource/noto-sans/files/noto-sans-latin-ext-400-normal.woff2?url";
+import fontBoldUrl from "@fontsource/noto-sans/files/noto-sans-latin-ext-700-normal.woff2?url";
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+// Convert ArrayBuffer → base64 string (chunked to avoid call-stack overflow)
+function bufToBase64(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  let binary = "";
+  const CHUNK = 8192;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    binary += String.fromCharCode(
+      ...bytes.subarray(i, Math.min(i + CHUNK, bytes.length))
+    );
+  }
+  return btoa(binary);
+}
+
+// Cache so we only fetch once per session
+let fontCache: { regular: string; bold: string } | null = null;
+
+async function loadFonts(): Promise<{ regular: string; bold: string } | null> {
+  if (fontCache) return fontCache;
+  try {
+    const [regBuf, boldBuf] = await Promise.all([
+      fetch(fontRegularUrl).then((r) => r.arrayBuffer()),
+      fetch(fontBoldUrl).then((r) => r.arrayBuffer()),
+    ]);
+    fontCache = { regular: bufToBase64(regBuf), bold: bufToBase64(boldBuf) };
+    return fontCache;
+  } catch {
+    return null; // Graceful fallback to Helvetica
+  }
+}
+
+function embedFonts(doc: jsPDF, fonts: { regular: string; bold: string }) {
+  doc.addFileToVFS("NotoSans-Regular.woff2", fonts.regular);
+  doc.addFont("NotoSans-Regular.woff2", "NotoSans", "normal");
+  doc.addFileToVFS("NotoSans-Bold.woff2", fonts.bold);
+  doc.addFont("NotoSans-Bold.woff2", "NotoSans", "bold");
+}
+
+// ─── Brand / design tokens ────────────────────────────────────────────────────
+
+type RGB = [number, number, number];
+
 const C = {
-  navy:       [15,  23,  42]  as [number,number,number],
-  navyLight:  [30,  41,  59]  as [number,number,number],
-  slate:      [71,  85, 105]  as [number,number,number],
-  slateLight: [148,163,184]  as [number,number,number],
-  border:     [226,232,240]  as [number,number,number],
-  rowAlt:     [248,250,252]  as [number,number,number],
-  white:      [255,255,255]  as [number,number,number],
-
-  expired:    [17,  24,  39]  as [number,number,number],
-  expiredBg:  [243,244,246]  as [number,number,number],
-  red:        [185,  28,  28] as [number,number,number],
-  redBg:      [254,226,226]  as [number,number,number],
-  orange:     [154,  52,  18] as [number,number,number],
-  orangeBg:   [255,237,213]  as [number,number,number],
-  yellow:     [133,  77,  14] as [number,number,number],
-  yellowBg:   [254,249,195]  as [number,number,number],
-  green:      [20,  83,  45]  as [number,number,number],
-  greenBg:    [220,252,231]  as [number,number,number],
+  navy:      [15,  23,  42] as RGB,
+  navyMid:   [30,  41,  59] as RGB,
+  slate:     [71,  85, 105] as RGB,
+  muted:     [148,163,184] as RGB,
+  border:    [226,232,240] as RGB,
+  rowAlt:    [248,250,252] as RGB,
+  white:     [255,255,255] as RGB,
+  accent:    [99, 102,241] as RGB,   // indigo-500
 };
 
-const STATUS_MAP: Record<string, {
-  label: string;
-  text: [number,number,number];
-  bg:   [number,number,number];
-}> = {
-  expired:    { label: "Süresi Geçmiş",  text: C.expired, bg: C.expiredBg },
-  warning_7:  { label: "Kritik (≤7g)",   text: C.red,     bg: C.redBg    },
-  warning_14: { label: "14 Gün Kaldı",   text: C.orange,  bg: C.orangeBg },
-  warning_30: { label: "30 Gün Kaldı",   text: C.yellow,  bg: C.yellowBg },
-  safe:       { label: "Güvenli",         text: C.green,   bg: C.greenBg  },
+const STATUS: Record<string, { label: string; text: RGB; bg: RGB }> = {
+  expired:    { label: "Süresi Geçmiş",  text: [17, 24, 39],   bg: [243,244,246] },
+  warning_7:  { label: "Kritik (≤7g)",   text: [185, 28, 28],  bg: [254,226,226] },
+  warning_14: { label: "14 Gün Kaldı",   text: [154, 52, 18],  bg: [255,237,213] },
+  warning_30: { label: "30 Gün Kaldı",   text: [133, 77, 14],  bg: [254,249,195] },
+  safe:       { label: "Güvenli",         text: [20,  83, 45],  bg: [220,252,231] },
 };
 
-const PRIORITY = ["expired","warning_7","warning_14","warning_30","safe"];
+const STATUS_ORDER = ["expired","warning_7","warning_14","warning_30","safe"];
 
-function fmtDate(s: string): string {
-  try { return new Date(s).toLocaleDateString("tr-TR",{day:"2-digit",month:"2-digit",year:"numeric"}); }
+// ─── Formatting helpers ───────────────────────────────────────────────────────
+
+function fmtDate(s: string) {
+  try { return new Date(s).toLocaleDateString("tr-TR", { day:"2-digit", month:"2-digit", year:"numeric" }); }
   catch { return s; }
 }
 
-function fmtDays(p: Product): string {
+function fmtDays(p: Product) {
   const d = p.daysUntilExpiry;
-  if (d < 0)  return `−${Math.abs(d)} gün`;
+  if (d < 0)   return `−${Math.abs(d)} gün`;
   if (d === 0) return "Bugün";
   return `${d} gün`;
 }
 
-// Draw a rounded pill (filled rectangle with text) — simulated with rect
-function pill(
-  doc: jsPDF,
-  text: string,
-  x: number, y: number,
-  textColor: [number,number,number],
-  bgColor: [number,number,number],
-) {
-  doc.setFontSize(7.5);
-  const tw = doc.getTextWidth(text);
-  const pw = tw + 7, ph = 6.5;
-  doc.setFillColor(...bgColor);
-  doc.roundedRect(x, y - 4.5, pw, ph, 1.5, 1.5, "F");
-  doc.setTextColor(...textColor);
-  doc.text(text, x + 3.5, y);
-  return pw + 3;
-}
+// ─── Main export function ─────────────────────────────────────────────────────
 
-// Horizontal rule
-function hRule(doc: jsPDF, y: number, pageWidth: number, margin = 12) {
-  doc.setDrawColor(...C.border);
-  doc.setLineWidth(0.3);
-  doc.line(margin, y, pageWidth - margin, y);
-}
-
-export function exportProductsPDF(
+export async function exportProductsPDF(
   products: Product[],
-  filterLabel = "Tüm Ürünler",
+  filterLabel = "Tüm Ürünler"
 ) {
+  // Load Turkish-capable fonts
+  const fonts = await loadFonts();
+
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
   const PW = doc.internal.pageSize.getWidth();   // 297
   const PH = doc.internal.pageSize.getHeight();  // 210
-  const M  = 12; // margin
+  const MH = 10; // horizontal margin
+  const FONT = fonts ? "NotoSans" : "helvetica";
+
+  if (fonts) embedFonts(doc, fonts);
 
   const now = new Date();
-  const nowStr = now.toLocaleDateString("tr-TR",{
+  const nowFull = now.toLocaleDateString("tr-TR", {
     day:"2-digit", month:"long", year:"numeric",
-  }) + " " + now.toLocaleTimeString("tr-TR",{hour:"2-digit",minute:"2-digit"});
+  }) + "  " + now.toLocaleTimeString("tr-TR", { hour:"2-digit", minute:"2-digit" });
 
-  // ── Count by status ──────────────────────────────────────────────
+  // Count by status
   const counts: Record<string,number> = {};
-  for (const p of products) counts[p.status] = (counts[p.status]??0)+1;
+  for (const p of products) counts[p.status] = (counts[p.status] ?? 0) + 1;
 
-  // ╔══════════════════════════════════════════════════════════╗
-  // ║  HEADER BAND                                             ║
-  // ╚══════════════════════════════════════════════════════════╝
-  const HEADER_H = 28;
-  doc.setFillColor(...C.navy);
-  doc.rect(0, 0, PW, HEADER_H, "F");
+  // ══════════════════════════════════════════════════════════════════
+  // HEADER BAND
+  // ══════════════════════════════════════════════════════════════════
+  const HDR_H = 26;
+  doc.setFillColor(...C.navy); doc.rect(0, 0, PW, HDR_H, "F");
 
-  // Left: app name + subtitle
-  doc.setTextColor(...C.white);
-  doc.setFontSize(14);
-  doc.setFont("helvetica", "bold");
-  doc.text("Son Kullanma Tarihi Takip", M, 11);
+  // Left: brand
+  doc.setFont(FONT, "bold");
+  doc.setFontSize(13); doc.setTextColor(...C.white);
+  doc.text("Son Kullanma Tarihi Takip", MH, 11);
 
-  doc.setFontSize(8.5);
-  doc.setFont("helvetica", "normal");
-  doc.setTextColor(...C.slateLight);
-  doc.text("Ürün Envanter Raporu", M, 18);
+  doc.setFont(FONT, "normal");
+  doc.setFontSize(8); doc.setTextColor(...C.muted);
+  doc.text("Urun Envanter Raporu", MH, 19);
 
-  // Right: date + total
-  doc.setTextColor(...C.white);
-  doc.setFontSize(8.5);
-  doc.setFont("helvetica", "bold");
-  doc.text(`${products.length} Ürün`, PW - M, 11, { align: "right" });
+  // Right: meta
+  doc.setFont(FONT, "bold");
+  doc.setFontSize(11); doc.setTextColor(...C.white);
+  doc.text(`${products.length} Urun`, PW - MH, 11, { align: "right" });
 
-  doc.setFont("helvetica","normal");
-  doc.setTextColor(...C.slateLight);
-  doc.text(nowStr, PW - M, 18, { align: "right" });
+  doc.setFont(FONT, "normal");
+  doc.setFontSize(8); doc.setTextColor(...C.muted);
+  doc.text(nowFull, PW - MH, 19, { align: "right" });
 
-  // ── Accent line under header ──────────────────────────────────
-  doc.setFillColor(99, 102, 241); // indigo-500
-  doc.rect(0, HEADER_H, PW, 1.5, "F");
+  // Accent stripe
+  doc.setFillColor(...C.accent);
+  doc.rect(0, HDR_H, PW, 1.5, "F");
 
-  // ╔══════════════════════════════════════════════════════════╗
-  // ║  SUMMARY BAR                                             ║
-  // ╚══════════════════════════════════════════════════════════╝
-  const SUM_Y  = HEADER_H + 1.5;
-  const SUM_H  = 20;
-  doc.setFillColor(...C.rowAlt);
-  doc.rect(0, SUM_Y, PW, SUM_H, "F");
+  // ══════════════════════════════════════════════════════════════════
+  // SUMMARY STRIP
+  // ══════════════════════════════════════════════════════════════════
+  const SUM_Y = HDR_H + 1.5;
+  const SUM_H = 19;
+  doc.setFillColor(...C.rowAlt); doc.rect(0, SUM_Y, PW, SUM_H, "F");
 
   // Filter label
-  doc.setTextColor(...C.slate);
-  doc.setFontSize(7.5);
-  doc.setFont("helvetica","italic");
-  doc.text(`Filtre: ${filterLabel}`, M, SUM_Y + 7.5);
+  doc.setFont(FONT, "italic"); doc.setFontSize(7.5); doc.setTextColor(...C.slate);
+  doc.text(`Filtre: ${filterLabel}`, MH, SUM_Y + 7.5);
 
   // Status pills
-  let pillX = M + doc.getTextWidth(`Filtre: ${filterLabel}`) + 8;
-  doc.setFont("helvetica","normal");
-  for (const key of PRIORITY) {
+  let px = MH + doc.getTextWidth(`Filtre: ${filterLabel}`) + 7;
+  doc.setFont(FONT, "normal"); doc.setFontSize(7.5);
+  for (const key of STATUS_ORDER) {
     const cnt = counts[key] ?? 0;
-    if (cnt === 0) continue;
-    const info = STATUS_MAP[key];
-    const label = `${info.label}: ${cnt}`;
-    pillX += pill(doc, label, pillX, SUM_Y + 8, info.text, info.bg);
+    if (!cnt) continue;
+    const st = STATUS[key];
+    const label = `${st.label}: ${cnt}`;
+    const tw = doc.getTextWidth(label);
+    const pw = tw + 6, ph = 6;
+    doc.setFillColor(...st.bg);
+    doc.roundedRect(px, SUM_Y + 4.5, pw, ph, 1.2, 1.2, "F");
+    doc.setTextColor(...st.text); doc.setFont(FONT, "bold");
+    doc.text(label, px + 3, SUM_Y + 9);
+    doc.setFont(FONT, "normal");
+    px += pw + 4;
   }
 
-  hRule(doc, SUM_Y + SUM_H, PW, 0);
+  // Border under summary
+  doc.setDrawColor(...C.border); doc.setLineWidth(0.3);
+  doc.line(0, SUM_Y + SUM_H, PW, SUM_Y + SUM_H);
 
-  // ╔══════════════════════════════════════════════════════════╗
-  // ║  TABLE                                                    ║
-  // ╚══════════════════════════════════════════════════════════╝
-  const tableStartY = SUM_Y + SUM_H + 2;
+  // ══════════════════════════════════════════════════════════════════
+  // TABLE
+  // Landscape A4 = 297mm wide | margins 10+10 = content 277mm
+  // Column widths must sum ≤ 277mm
+  //  42+26+23+23+20+17+26+15+22+12 = 226mm (comfortable fit)
+  // ══════════════════════════════════════════════════════════════════
+  const startY = SUM_Y + SUM_H + 2;
 
   const rows = products.map((p) => [
     p.name + (p.brand ? `\n${p.brand}` : ""),
@@ -164,116 +186,110 @@ export function exportProductsPDF(
     p.supplierName ?? "—",
     fmtDate(p.expiryDate),
     fmtDays(p),
-    STATUS_MAP[p.status]?.label ?? p.status,
+    STATUS[p.status]?.label ?? p.status,
     p.shelfLocation ?? "—",
     p.storeOrWarehouse ?? "—",
     p.boxQuantity != null ? String(p.boxQuantity) : "—",
   ]);
 
   autoTable(doc, {
-    startY: tableStartY,
-    margin: { left: M, right: M },
+    startY,
+    margin: { left: MH, right: MH },
     head: [[
-      "Ürün Adı / Marka", "Barkod", "Kategori", "Tedarikçi",
-      "Son Kullanma", "Kalan", "Durum",
-      "Raf", "Mağaza/Depo", "Koli",
+      "Urun Adi / Marka", "Barkod",
+      "Kategori", "Tedarikci",
+      "Son Kullanma", "Kalan",
+      "Durum", "Raf",
+      "Magaza/Depo", "Koli",
     ]],
     body: rows,
     theme: "plain",
     styles: {
-      fontSize: 7.8,
-      cellPadding: { top: 3, bottom: 3, left: 3, right: 3 },
+      font: FONT,
+      fontSize: 8,
+      cellPadding: { top: 3.5, bottom: 3.5, left: 3, right: 3 },
       overflow: "linebreak",
       lineColor: C.border,
       lineWidth: 0.25,
-      textColor: C.navyLight,
-      font: "helvetica",
+      textColor: C.navyMid,
+      minCellHeight: 10,
     },
     headStyles: {
-      fillColor: C.navyLight,
-      textColor: C.white,
+      font: FONT,
       fontStyle: "bold",
       fontSize: 7.5,
-      halign: "left",
+      fillColor: C.navyMid,
+      textColor: C.white,
       cellPadding: { top: 4, bottom: 4, left: 3, right: 3 },
+      halign: "left",
+      lineColor: C.navyMid,
+      lineWidth: 0,
     },
-    alternateRowStyles: {
-      fillColor: C.rowAlt,
-    },
+    alternateRowStyles: { fillColor: C.rowAlt },
     columnStyles: {
-      0: { cellWidth: 44, fontStyle: "bold" },
-      1: { cellWidth: 28, font: "courier", fontSize: 7, textColor: C.slate },
-      2: { cellWidth: 24 },
-      3: { cellWidth: 26 },
-      4: { cellWidth: 22 },
-      5: { cellWidth: 16, halign: "center" },
-      6: { cellWidth: 26 },
-      7: { cellWidth: 16, halign: "center", font: "courier" },
-      8: { cellWidth: 24 },
-      9: { cellWidth: 12, halign: "center" },
+      0: { cellWidth: 42, fontStyle: "bold" },         // Ürün / Marka
+      1: { cellWidth: 26, fontSize: 7.2, textColor: C.slate }, // Barkod
+      2: { cellWidth: 23 },                             // Kategori
+      3: { cellWidth: 23 },                             // Tedarikçi
+      4: { cellWidth: 20 },                             // SKT
+      5: { cellWidth: 17, halign: "center" },           // Kalan
+      6: { cellWidth: 26 },                             // Durum
+      7: { cellWidth: 15, halign: "center", fontSize: 7.2 }, // Raf
+      8: { cellWidth: 22 },                             // Mağaza/Depo
+      9: { cellWidth: 12, halign: "center" },           // Koli
+    },
+    willDrawCell(data) {
+      if (data.section !== "body") return;
+      const p = products[data.row.index];
+      if (!p) return;
+      const st = STATUS[p.status];
+      if (!st) return;
+      // Durum sütunu — renkli arka plan
+      if (data.column.index === 6) {
+        doc.setFillColor(...st.bg);
+        doc.rect(data.cell.x, data.cell.y, data.cell.width, data.cell.height, "F");
+      }
     },
     didParseCell(data) {
       if (data.section !== "body") return;
       const p = products[data.row.index];
       if (!p) return;
-      const info = STATUS_MAP[p.status];
-      if (!info) return;
-
-      // Durum column — colored pill-like cell
+      const st = STATUS[p.status];
+      if (!st) return;
       if (data.column.index === 6) {
-        data.cell.styles.textColor = info.text;
+        data.cell.styles.textColor = st.text;
         data.cell.styles.fontStyle = "bold";
       }
-      // Kalan column — color by severity
       if (data.column.index === 5 && p.status !== "safe") {
-        data.cell.styles.textColor = info.text;
+        data.cell.styles.textColor = st.text;
         data.cell.styles.fontStyle = "bold";
       }
-    },
-    willDrawCell(data) {
-      if (data.section !== "body") return;
-      const p = products[data.row.index];
-      if (!p || data.column.index !== 6) return;
-      const info = STATUS_MAP[p.status];
-      if (!info) return;
-
-      // Draw colored left border accent on status column
-      doc.setFillColor(...info.bg);
-      doc.rect(data.cell.x, data.cell.y, data.cell.width, data.cell.height, "F");
-      doc.setTextColor(...info.text);
     },
     didDrawCell(data) {
-      // Draw bottom border for every cell (theme: plain removes them)
-      if (data.section === "body") {
-        doc.setDrawColor(...C.border);
-        doc.setLineWidth(0.2);
-        doc.line(
-          data.cell.x, data.cell.y + data.cell.height,
-          data.cell.x + data.cell.width, data.cell.y + data.cell.height,
-        );
-      }
+      if (data.section !== "body") return;
+      doc.setDrawColor(...C.border);
+      doc.setLineWidth(0.2);
+      doc.line(
+        data.cell.x,
+        data.cell.y + data.cell.height,
+        data.cell.x + data.cell.width,
+        data.cell.y + data.cell.height,
+      );
     },
   });
 
-  // ╔══════════════════════════════════════════════════════════╗
-  // ║  FOOTER on every page                                     ║
-  // ╚══════════════════════════════════════════════════════════╝
+  // ══════════════════════════════════════════════════════════════════
+  // FOOTER — every page
+  // ══════════════════════════════════════════════════════════════════
   const totalPages: number = (doc as any).internal.getNumberOfPages();
   for (let i = 1; i <= totalPages; i++) {
     doc.setPage(i);
-
-    // Footer band
-    doc.setFillColor(...C.navy);
-    doc.rect(0, PH - 10, PW, 10, "F");
-
-    doc.setFontSize(7);
-    doc.setFont("helvetica","normal");
-    doc.setTextColor(...C.slateLight);
-    doc.text("Son Kullanma Tarihi Takip Sistemi", M, PH - 3.5);
-    doc.text(`Sayfa ${i} / ${totalPages}`, PW / 2, PH - 3.5, { align: "center" });
-    doc.text(nowStr, PW - M, PH - 3.5, { align: "right" });
+    doc.setFillColor(...C.navy); doc.rect(0, PH - 9, PW, 9, "F");
+    doc.setFont(FONT, "normal"); doc.setFontSize(7); doc.setTextColor(...C.muted);
+    doc.text("Son Kullanma Tarihi Takip Sistemi", MH, PH - 3);
+    doc.text(`Sayfa ${i} / ${totalPages}`, PW / 2, PH - 3, { align: "center" });
+    doc.text(nowFull, PW - MH, PH - 3, { align: "right" });
   }
 
-  const fileName = `urunler_${now.toISOString().slice(0,10)}.pdf`;
-  doc.save(fileName);
+  doc.save(`urunler_${now.toISOString().slice(0,10)}.pdf`);
 }
