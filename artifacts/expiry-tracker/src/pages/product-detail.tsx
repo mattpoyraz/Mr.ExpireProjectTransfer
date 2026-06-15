@@ -19,6 +19,7 @@ import {
   AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ArrowLeft, Edit2, Trash2, Save, X, Package, Upload, Camera, ImageOff } from "lucide-react";
+import { compressImage } from "@/lib/compress-image";
 import { Link } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { getStatusColor, getStatusLabel } from "@/lib/status-colors";
@@ -76,16 +77,16 @@ export default function ProductDetail() {
     setPhotoPreview(null);
   };
 
-  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const dataUrl = ev.target?.result as string;
+    try {
+      const dataUrl = await compressImage(file);
       setPhotoPreview(dataUrl);
       setEditForm((f) => ({ ...f, photoUrl: dataUrl }));
-    };
-    reader.readAsDataURL(file);
+    } catch {
+      toast({ title: "Hata", description: "Resim yüklenemedi.", variant: "destructive" });
+    }
   };
 
   const removePhoto = () => {

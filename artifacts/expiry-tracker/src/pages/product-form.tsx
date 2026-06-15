@@ -15,6 +15,7 @@ import { ArrowLeft, Upload, X, Camera } from "lucide-react";
 import { Link } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { getListProductsQueryKey } from "@workspace/api-client-react";
+import { compressImage } from "@/lib/compress-image";
 
 interface FormData {
   name: string;
@@ -79,16 +80,16 @@ export default function ProductForm() {
     return Object.keys(errs).length === 0;
   };
 
-  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const dataUrl = ev.target?.result as string;
+    try {
+      const dataUrl = await compressImage(file);
       setPhotoPreview(dataUrl);
       setForm((f) => ({ ...f, photoUrl: dataUrl }));
-    };
-    reader.readAsDataURL(file);
+    } catch {
+      toast({ title: "Hata", description: "Resim yüklenemedi.", variant: "destructive" });
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
