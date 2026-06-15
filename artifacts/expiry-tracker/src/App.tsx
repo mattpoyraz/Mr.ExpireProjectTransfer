@@ -5,6 +5,8 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { Layout } from "@/components/layout";
 import Dashboard from "@/pages/dashboard";
 import ProductsList from "@/pages/products-list";
+import ProductForm from "@/pages/product-form";
+import ProductDetail from "@/pages/product-detail";
 import BarcodeScanner from "@/pages/barcode-scanner";
 import Alerts from "@/pages/alerts";
 import Tasks from "@/pages/tasks";
@@ -13,8 +15,6 @@ import NotFound from "@/pages/not-found";
 
 const queryClient = new QueryClient();
 
-const ProductForm = () => <div className="p-8">Yeni Ürün Ekle (Yapım Aşamasında)</div>;
-const ProductDetail = () => <div className="p-8">Ürün Detayı (Yapım Aşamasında)</div>;
 const Calendar = () => <div className="p-8">Takvim (Yapım Aşamasında)</div>;
 
 function Router() {
