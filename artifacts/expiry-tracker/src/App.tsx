@@ -1,8 +1,13 @@
-import { Switch, Route, Router as WouterRouter } from "wouter";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+import { Switch, Route, Router as WouterRouter, Redirect, useLocation } from "wouter";
+import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
+import { ClerkProvider, SignIn, SignUp, Show, useClerk } from "@clerk/react";
+import { publishableKeyFromHost } from "@clerk/react/internal";
+import { shadcn } from "@clerk/themes";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Layout } from "@/components/layout";
+import LandingPage from "@/pages/landing";
 import Dashboard from "@/pages/dashboard";
 import ProductsList from "@/pages/products-list";
 import ProductForm from "@/pages/product-form";
@@ -13,38 +18,216 @@ import Alerts from "@/pages/alerts";
 import Tasks from "@/pages/tasks";
 import Settings from "@/pages/settings";
 import NotFound from "@/pages/not-found";
+import { Package } from "lucide-react";
 
 const queryClient = new QueryClient();
 
-function Router() {
+const clerkPubKey = publishableKeyFromHost(
+  window.location.hostname,
+  import.meta.env.VITE_CLERK_PUBLISHABLE_KEY,
+);
+
+const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
+
+const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
+
+function stripBase(path: string): string {
+  return basePath && path.startsWith(basePath)
+    ? path.slice(basePath.length) || "/"
+    : path;
+}
+
+if (!clerkPubKey) {
+  throw new Error("VITE_CLERK_PUBLISHABLE_KEY ortam değişkeni eksik");
+}
+
+const clerkAppearance = {
+  theme: shadcn,
+  cssLayerName: "clerk",
+  options: {
+    logoPlacement: "inside" as const,
+    logoLinkUrl: basePath || "/",
+    logoImageUrl: `${window.location.origin}${basePath}/logo.svg`,
+  },
+  variables: {
+    colorPrimary: "#0f172a",
+    colorForeground: "#0f172a",
+    colorMutedForeground: "#64748b",
+    colorDanger: "#ef4444",
+    colorBackground: "#f8fafc",
+    colorInput: "#ffffff",
+    colorInputForeground: "#0f172a",
+    colorNeutral: "#e2e8f0",
+    fontFamily: "'Inter', sans-serif",
+    borderRadius: "0.5rem",
+  },
+  elements: {
+    rootBox: "w-full flex justify-center",
+    cardBox: "bg-white rounded-2xl w-[440px] max-w-full overflow-hidden shadow-xl shadow-slate-200/60 border border-slate-200",
+    card: "!shadow-none !border-0 !bg-transparent !rounded-none",
+    footer: "!shadow-none !border-0 !bg-transparent !rounded-none",
+    headerTitle: "text-slate-900 font-bold",
+    headerSubtitle: "text-slate-500",
+    socialButtonsBlockButtonText: "text-slate-700",
+    formFieldLabel: "text-slate-700 font-medium",
+    footerActionLink: "text-indigo-600 hover:text-indigo-700 font-medium",
+    footerActionText: "text-slate-500",
+    dividerText: "text-slate-400",
+    identityPreviewEditButton: "text-indigo-600",
+    formFieldSuccessText: "text-green-600",
+    alertText: "text-slate-700",
+    logoBox: "mb-2",
+    logoImage: "h-10 w-10",
+    socialButtonsBlockButton: "border border-slate-200 hover:bg-slate-50",
+    formButtonPrimary: "bg-slate-900 hover:bg-slate-800 text-white",
+    formFieldInput: "border-slate-200 bg-white text-slate-900 focus:border-slate-400 focus:ring-slate-400",
+    footerAction: "bg-slate-50",
+    dividerLine: "bg-slate-200",
+    alert: "border-slate-200 bg-slate-50",
+    otpCodeFieldInput: "border-slate-200",
+    formFieldRow: "gap-2",
+    main: "gap-4",
+  },
+};
+
+function SignInPage() {
   return (
-    <Layout>
-      <Switch>
-        <Route path="/" component={Dashboard} />
-        <Route path="/products" component={ProductsList} />
-        <Route path="/products/new" component={ProductForm} />
-        <Route path="/products/:id" component={ProductDetail} />
-        <Route path="/barcode" component={BarcodeScanner} />
-        <Route path="/calendar" component={CalendarPage} />
-        <Route path="/alerts" component={Alerts} />
-        <Route path="/tasks" component={Tasks} />
-        <Route path="/settings" component={Settings} />
-        <Route component={NotFound} />
-      </Switch>
-    </Layout>
+    <div className="flex min-h-[100dvh] items-center justify-center bg-slate-50 px-4">
+      <SignIn
+        routing="path"
+        path={`${basePath}/sign-in`}
+        signUpUrl={`${basePath}/sign-up`}
+      />
+    </div>
+  );
+}
+
+function SignUpPage() {
+  return (
+    <div className="flex min-h-[100dvh] items-center justify-center bg-slate-50 px-4">
+      <SignUp
+        routing="path"
+        path={`${basePath}/sign-up`}
+        signInUrl={`${basePath}/sign-in`}
+      />
+    </div>
+  );
+}
+
+function HomeRedirect() {
+  return (
+    <>
+      <Show when="signed-in">
+        <Redirect to="/dashboard" />
+      </Show>
+      <Show when="signed-out">
+        <LandingPage />
+      </Show>
+    </>
+  );
+}
+
+function ProtectedRoute({ component: Component }: { component: React.ComponentType }) {
+  return (
+    <>
+      <Show when="signed-in">
+        <Layout>
+          <Component />
+        </Layout>
+      </Show>
+      <Show when="signed-out">
+        <Redirect to="/" />
+      </Show>
+    </>
+  );
+}
+
+function ClerkQueryClientCacheInvalidator() {
+  const { addListener } = useClerk();
+  const qc = useQueryClient();
+  const prevUserIdRef = useRef<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    const unsubscribe = addListener(({ user }) => {
+      const userId = user?.id ?? null;
+      if (prevUserIdRef.current !== undefined && prevUserIdRef.current !== userId) {
+        qc.clear();
+      }
+      prevUserIdRef.current = userId;
+    });
+    return unsubscribe;
+  }, [addListener, qc]);
+
+  return null;
+}
+
+function AppRoutes() {
+  return (
+    <Switch>
+      <Route path="/" component={HomeRedirect} />
+      <Route path="/sign-in/*?" component={SignInPage} />
+      <Route path="/sign-up/*?" component={SignUpPage} />
+      <Route path="/dashboard" component={() => <ProtectedRoute component={Dashboard} />} />
+      <Route path="/products" component={() => <ProtectedRoute component={ProductsList} />} />
+      <Route path="/products/new" component={() => <ProtectedRoute component={ProductForm} />} />
+      <Route path="/products/:id" component={() => <ProtectedRoute component={ProductDetail} />} />
+      <Route path="/barcode" component={() => <ProtectedRoute component={BarcodeScanner} />} />
+      <Route path="/calendar" component={() => <ProtectedRoute component={CalendarPage} />} />
+      <Route path="/alerts" component={() => <ProtectedRoute component={Alerts} />} />
+      <Route path="/tasks" component={() => <ProtectedRoute component={Tasks} />} />
+      <Route path="/settings" component={() => <ProtectedRoute component={Settings} />} />
+      <Route component={NotFound} />
+    </Switch>
+  );
+}
+
+function ClerkProviderWithRoutes() {
+  const [, setLocation] = useLocation();
+
+  return (
+    <ClerkProvider
+      publishableKey={clerkPubKey}
+      proxyUrl={clerkProxyUrl}
+      appearance={clerkAppearance}
+      signInUrl={`${basePath}/sign-in`}
+      signUpUrl={`${basePath}/sign-up`}
+      localization={{
+        signIn: {
+          start: {
+            title: "Tekrar Hoş Geldiniz",
+            subtitle: "Hesabınıza giriş yapın",
+            actionText: "Hesabınız yok mu?",
+            actionLink: "Hesap Oluşturun",
+          },
+        },
+        signUp: {
+          start: {
+            title: "Hesap Oluşturun",
+            subtitle: "Son kullanma tarihlerini takip etmeye başlayın",
+            actionText: "Zaten hesabınız var mı?",
+            actionLink: "Giriş Yapın",
+          },
+        },
+      }}
+      routerPush={(to) => setLocation(stripBase(to))}
+      routerReplace={(to) => setLocation(stripBase(to), { replace: true })}
+    >
+      <QueryClientProvider client={queryClient}>
+        <ClerkQueryClientCacheInvalidator />
+        <TooltipProvider>
+          <AppRoutes />
+          <Toaster />
+        </TooltipProvider>
+      </QueryClientProvider>
+    </ClerkProvider>
   );
 }
 
 function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-          <Router />
-        </WouterRouter>
-        <Toaster />
-      </TooltipProvider>
-    </QueryClientProvider>
+    <WouterRouter base={basePath}>
+      <ClerkProviderWithRoutes />
+    </WouterRouter>
   );
 }
 

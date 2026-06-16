@@ -7,10 +7,12 @@ import alertsRouter from "./alerts";
 import tasksRouter from "./tasks";
 import dashboardRouter from "./dashboard";
 import notificationsRouter from "./notifications";
+import { requireAuth } from "../middlewares/requireAuth";
 
 const router: IRouter = Router();
 
 router.use(healthRouter);
+router.use(requireAuth);
 router.use(dashboardRouter);
 router.use(productsRouter);
 router.use(categoriesRouter);
