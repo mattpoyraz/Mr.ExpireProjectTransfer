@@ -90,41 +90,46 @@ const clerkAppearance = {
   },
 };
 
+function AuthPageWrapper({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col min-h-[100dvh] bg-slate-50">
+      <div className="flex items-center px-5 py-4 border-b border-slate-200 bg-white">
+        <Link
+          href="/"
+          className="flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Geri
+        </Link>
+      </div>
+      <div className="flex flex-1 items-center justify-center px-4 py-8">
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function SignInPage() {
   return (
-    <div className="relative flex min-h-[100dvh] items-center justify-center bg-slate-50 px-4">
-      <Link
-        href="/"
-        className="absolute top-5 left-5 flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-800 transition-colors"
-      >
-        <ArrowLeft className="w-4 h-4" />
-        Geri
-      </Link>
+    <AuthPageWrapper>
       <SignIn
         routing="path"
         path={`${basePath}/sign-in`}
         signUpUrl={`${basePath}/sign-up`}
       />
-    </div>
+    </AuthPageWrapper>
   );
 }
 
 function SignUpPage() {
   return (
-    <div className="relative flex min-h-[100dvh] items-center justify-center bg-slate-50 px-4">
-      <Link
-        href="/"
-        className="absolute top-5 left-5 flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-800 transition-colors"
-      >
-        <ArrowLeft className="w-4 h-4" />
-        Geri
-      </Link>
+    <AuthPageWrapper>
       <SignUp
         routing="path"
         path={`${basePath}/sign-up`}
         signInUrl={`${basePath}/sign-in`}
       />
-    </div>
+    </AuthPageWrapper>
   );
 }
 
