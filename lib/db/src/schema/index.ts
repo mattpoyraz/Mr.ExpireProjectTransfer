@@ -5,3 +5,4 @@ export * from "./alerts";
 export * from "./tasks";
 export * from "./notification_settings";
 export * from "./notification_logs";
+export * from "./campaigns";

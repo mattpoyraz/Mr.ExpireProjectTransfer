@@ -11,6 +11,7 @@ import {
   Menu,
   X,
   LogOut,
+  Tag,
 } from "lucide-react";
 import { useGetDashboardSummary } from "@workspace/api-client-react";
 import { Button } from "./ui/button";
@@ -41,6 +42,7 @@ export function Layout({ children }: LayoutProps) {
     { href: "/calendar", label: "Takvim", icon: CalendarDays },
     { href: "/alerts", label: "Uyarılar", icon: Bell, badge: unacknowledgedAlerts },
     { href: "/tasks", label: "Görevler", icon: ListTodo },
+    { href: "/indirim", label: "İndirim Yönetimi", icon: Tag },
     { href: "/settings", label: "Ayarlar", icon: Settings },
   ];
 

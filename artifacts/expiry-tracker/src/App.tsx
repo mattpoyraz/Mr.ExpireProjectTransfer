@@ -17,6 +17,7 @@ import CalendarPage from "@/pages/calendar";
 import Alerts from "@/pages/alerts";
 import Tasks from "@/pages/tasks";
 import Settings from "@/pages/settings";
+import CampaignsPage from "@/pages/campaigns";
 import NotFound from "@/pages/not-found";
 import { ArrowLeft } from "lucide-react";
 
@@ -194,6 +195,7 @@ function AppRoutes() {
       <Route path="/calendar" component={() => <ProtectedRoute component={CalendarPage} />} />
       <Route path="/alerts" component={() => <ProtectedRoute component={Alerts} />} />
       <Route path="/tasks" component={() => <ProtectedRoute component={Tasks} />} />
+      <Route path="/indirim" component={() => <ProtectedRoute component={CampaignsPage} />} />
       <Route path="/settings" component={() => <ProtectedRoute component={Settings} />} />
       <Route component={NotFound} />
     </Switch>
