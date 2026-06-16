@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Switch, Route, Router as WouterRouter, Redirect, useLocation } from "wouter";
+import { Switch, Route, Router as WouterRouter, Redirect, useLocation, Link } from "wouter";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { ClerkProvider, SignIn, SignUp, Show, useClerk } from "@clerk/react";
 import { publishableKeyFromHost } from "@clerk/react/internal";
@@ -18,7 +18,7 @@ import Alerts from "@/pages/alerts";
 import Tasks from "@/pages/tasks";
 import Settings from "@/pages/settings";
 import NotFound from "@/pages/not-found";
-import { Package } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 
 const queryClient = new QueryClient();
 
@@ -92,7 +92,14 @@ const clerkAppearance = {
 
 function SignInPage() {
   return (
-    <div className="flex min-h-[100dvh] items-center justify-center bg-slate-50 px-4">
+    <div className="relative flex min-h-[100dvh] items-center justify-center bg-slate-50 px-4">
+      <Link
+        href="/"
+        className="absolute top-5 left-5 flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-800 transition-colors"
+      >
+        <ArrowLeft className="w-4 h-4" />
+        Geri
+      </Link>
       <SignIn
         routing="path"
         path={`${basePath}/sign-in`}
@@ -104,7 +111,14 @@ function SignInPage() {
 
 function SignUpPage() {
   return (
-    <div className="flex min-h-[100dvh] items-center justify-center bg-slate-50 px-4">
+    <div className="relative flex min-h-[100dvh] items-center justify-center bg-slate-50 px-4">
+      <Link
+        href="/"
+        className="absolute top-5 left-5 flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-800 transition-colors"
+      >
+        <ArrowLeft className="w-4 h-4" />
+        Geri
+      </Link>
       <SignUp
         routing="path"
         path={`${basePath}/sign-up`}
