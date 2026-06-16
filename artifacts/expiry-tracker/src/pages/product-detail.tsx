@@ -7,7 +7,7 @@ import {
   useListSuppliers, getListSuppliersQueryKey,
   getListProductsQueryKey,
 } from "@workspace/api-client-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, useQuery, useMutation } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,7 +18,7 @@ import {
   AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
   AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { ArrowLeft, Edit2, Trash2, Save, X, Package, Upload, Camera, ImageOff } from "lucide-react";
+import { ArrowLeft, Edit2, Trash2, Save, X, Package, Upload, Camera, ImageOff, Tag, Plus, Check, ChevronDown } from "lucide-react";
 import { compressImage } from "@/lib/compress-image";
 import { Link } from "wouter";
 import { useToast } from "@/hooks/use-toast";
@@ -26,6 +26,237 @@ import { getStatusColor, getStatusLabel } from "@/lib/status-colors";
 import { PhotoLightbox, ClickablePhoto } from "@/components/photo-lightbox";
 import { format } from "date-fns";
 import { tr } from "date-fns/locale";
+
+// ─── Campaign panel types & helpers ───────────────────────────────────────────
+
+interface CampaignRow {
+  id: number;
+  name: string;
+  discountPercent: number;
+  status: "draft" | "active" | "ended";
+  productCount: number;
+  isMember: boolean;
+}
+
+const CAMP_STATUS_CLS: Record<string, string> = {
+  draft: "bg-slate-100 text-slate-600",
+  active: "bg-green-100 text-green-700",
+  ended: "bg-gray-100 text-gray-500",
+};
+const CAMP_STATUS_LABEL: Record<string, string> = {
+  draft: "Taslak", active: "Aktif", ended: "Sona Erdi",
+};
+
+async function apiFetch(path: string, opts?: RequestInit) {
+  const res = await fetch(`/api${path}`, {
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    ...opts,
+  });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Hata");
+  if (res.status === 204) return null;
+  return res.json();
+}
+
+// ─── Campaign Panel Component ──────────────────────────────────────────────────
+
+function CampaignPanel({ productId }: { productId: number }) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [open, setOpen] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newDiscount, setNewDiscount] = useState(50);
+  const [showCreate, setShowCreate] = useState(false);
+
+  const { data: campaigns = [], isLoading } = useQuery<CampaignRow[]>({
+    queryKey: ["/api/campaigns/product", productId],
+    queryFn: () => apiFetch(`/campaigns/product/${productId}`),
+  });
+
+  const addTocamp = useMutation({
+    mutationFn: (campaignId: number) =>
+      apiFetch(`/campaigns/${campaignId}/products`, {
+        method: "POST",
+        body: JSON.stringify({ productIds: [productId] }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/campaigns/product", productId] });
+      qc.invalidateQueries({ queryKey: ["/api/campaigns"] });
+      toast({ title: "Ürün kampanyaya eklendi" });
+    },
+    onError: (e: any) => toast({ title: e.message, variant: "destructive" }),
+  });
+
+  const removeFromCamp = useMutation({
+    mutationFn: (campaignId: number) =>
+      apiFetch(`/campaigns/${campaignId}/products/${productId}`, { method: "DELETE" }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/campaigns/product", productId] });
+      qc.invalidateQueries({ queryKey: ["/api/campaigns"] });
+      toast({ title: "Ürün kampanyadan çıkarıldı" });
+    },
+  });
+
+  const createAndAdd = useMutation({
+    mutationFn: async () => {
+      const c = await apiFetch("/campaigns", {
+        method: "POST",
+        body: JSON.stringify({ name: newName.trim(), discountPercent: newDiscount }),
+      });
+      await apiFetch(`/campaigns/${c.id}/products`, {
+        method: "POST",
+        body: JSON.stringify({ productIds: [productId] }),
+      });
+      return c;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/campaigns/product", productId] });
+      qc.invalidateQueries({ queryKey: ["/api/campaigns"] });
+      setNewName("");
+      setNewDiscount(50);
+      setShowCreate(false);
+      toast({ title: "Kampanya oluşturuldu ve ürün eklendi" });
+    },
+    onError: (e: any) => toast({ title: e.message, variant: "destructive" }),
+  });
+
+  const members = campaigns.filter((c) => c.isMember);
+  const available = campaigns.filter((c) => !c.isMember && c.status !== "ended");
+
+  return (
+    <Card className="p-5 space-y-4">
+      <div className="flex items-center justify-between">
+        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide flex items-center gap-1.5">
+          <Tag className="w-3.5 h-3.5" /> Kampanyalar
+        </p>
+        <Button
+          size="sm"
+          variant="outline"
+          className="gap-1.5 text-xs h-7"
+          onClick={() => setOpen((v) => !v)}
+        >
+          <Plus className="w-3.5 h-3.5" />
+          Kampanyaya Ekle
+          <ChevronDown className={`w-3 h-3 transition-transform ${open ? "rotate-180" : ""}`} />
+        </Button>
+      </div>
+
+      {/* Mevcut kampanyalar */}
+      {members.length === 0 ? (
+        <p className="text-sm text-muted-foreground italic">Bu ürün henüz bir kampanyada değil.</p>
+      ) : (
+        <div className="space-y-2">
+          {members.map((c) => (
+            <div key={c.id} className="flex items-center justify-between bg-red-50 border border-red-100 rounded-lg px-3 py-2">
+              <div className="flex items-center gap-2">
+                <span className="text-lg font-black text-red-500 leading-none">%{c.discountPercent}</span>
+                <div>
+                  <p className="text-sm font-medium text-slate-800">{c.name}</p>
+                  <span className={`text-[11px] px-1.5 py-0.5 rounded-full font-medium ${CAMP_STATUS_CLS[c.status]}`}>
+                    {CAMP_STATUS_LABEL[c.status]}
+                  </span>
+                </div>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="w-7 h-7 text-slate-400 hover:text-red-500"
+                title="Kampanyadan çıkar"
+                onClick={() => removeFromCamp.mutate(c.id)}
+              >
+                <X className="w-3.5 h-3.5" />
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Dropdown: kampanya seç / oluştur */}
+      {open && (
+        <div className="border border-slate-200 rounded-xl overflow-hidden">
+          {isLoading && (
+            <p className="text-sm text-slate-400 p-3 text-center">Yükleniyor...</p>
+          )}
+
+          {!isLoading && available.length === 0 && !showCreate && (
+            <p className="text-sm text-slate-400 p-3 text-center italic">Eklenebilecek aktif kampanya yok.</p>
+          )}
+
+          {available.map((c) => (
+            <button
+              key={c.id}
+              className="w-full flex items-center justify-between px-4 py-3 hover:bg-slate-50 transition-colors text-left border-b border-slate-100 last:border-0"
+              onClick={() => addTocamp.mutate(c.id)}
+              disabled={addTocamp.isPending}
+            >
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-red-500">%{c.discountPercent}</span>
+                <span className="text-sm font-medium text-slate-800">{c.name}</span>
+                <span className={`text-[11px] px-1.5 py-0.5 rounded-full font-medium ${CAMP_STATUS_CLS[c.status]}`}>
+                  {CAMP_STATUS_LABEL[c.status]}
+                </span>
+              </div>
+              <span className="text-xs text-slate-400">{c.productCount} ürün</span>
+            </button>
+          ))}
+
+          {/* Yeni kampanya oluştur */}
+          {!showCreate ? (
+            <button
+              className="w-full flex items-center gap-2 px-4 py-3 text-sm text-indigo-600 font-medium hover:bg-indigo-50 transition-colors border-t border-slate-100"
+              onClick={() => setShowCreate(true)}
+            >
+              <Plus className="w-4 h-4" /> Yeni kampanya oluştur ve ekle
+            </button>
+          ) : (
+            <div className="p-4 space-y-3 border-t border-slate-100 bg-slate-50">
+              <p className="text-xs font-semibold text-slate-600">Yeni Kampanya</p>
+              <Input
+                placeholder="Kampanya adı"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                autoFocus
+              />
+              <div>
+                <p className="text-xs text-slate-500 mb-1.5">İndirim oranı</p>
+                <div className="flex gap-1.5 flex-wrap">
+                  {[10, 20, 30, 50, 70].map((v) => (
+                    <button
+                      key={v}
+                      className={`px-2.5 py-1 rounded-md border text-xs font-bold transition-colors ${newDiscount === v ? "bg-slate-900 text-white border-slate-900" : "border-slate-200 text-slate-600 hover:bg-slate-100"}`}
+                      onClick={() => setNewDiscount(v)}
+                    >
+                      %{v}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="flex-1"
+                  onClick={() => setShowCreate(false)}
+                >
+                  İptal
+                </Button>
+                <Button
+                  size="sm"
+                  className="flex-1 bg-slate-900 hover:bg-slate-800 text-white"
+                  disabled={!newName.trim() || createAndAdd.isPending}
+                  onClick={() => createAndAdd.mutate()}
+                >
+                  <Check className="w-3.5 h-3.5 mr-1" />
+                  Oluştur & Ekle
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
 
 const STORES = ["Mağaza", "Depo", "Mağaza 2", "Mağaza 3"];
 
@@ -430,6 +661,9 @@ export default function ProductDetail() {
             : <p className="text-sm">{product.notes}</p>}
         </Card>
       )}
+
+      {/* Campaign Panel */}
+      {!editing && <CampaignPanel productId={productId} />}
 
       {/* Delete Dialog */}
       <AlertDialog open={showDelete} onOpenChange={setShowDelete}>

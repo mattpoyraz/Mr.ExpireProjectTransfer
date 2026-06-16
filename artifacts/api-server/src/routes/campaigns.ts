@@ -94,6 +94,46 @@ router.post("/campaigns", async (req, res) => {
   }
 });
 
+// ─── GET /campaigns/product/:productId ───────────────────────────────────────
+// Returns all campaigns (with membership flag) for a specific product
+
+router.get("/campaigns/product/:productId", async (req, res) => {
+  try {
+    const productId = Number(req.params.productId);
+
+    const allCampaigns = await db
+      .select({
+        campaign: campaigns,
+        productCount: sql<number>`count(${campaignProducts.id})::int`,
+      })
+      .from(campaigns)
+      .leftJoin(campaignProducts, eq(campaignProducts.campaignId, campaigns.id))
+      .groupBy(campaigns.id)
+      .orderBy(campaigns.createdAt);
+
+    const memberRows = await db
+      .select({ campaignId: campaignProducts.campaignId })
+      .from(campaignProducts)
+      .where(eq(campaignProducts.productId, productId));
+
+    const memberSet = new Set(memberRows.map((r) => r.campaignId));
+
+    res.json(
+      allCampaigns
+        .map((r) => ({
+          ...r.campaign,
+          productCount: r.productCount ?? 0,
+          isMember: memberSet.has(r.campaign.id),
+          createdAt: r.campaign.createdAt.toISOString(),
+          updatedAt: r.campaign.updatedAt.toISOString(),
+        }))
+        .reverse()
+    );
+  } catch {
+    res.status(500).json({ error: "Sunucu hatası" });
+  }
+});
+
 // ─── GET /campaigns/:id ───────────────────────────────────────────────────────
 
 router.get("/campaigns/:id", async (req, res) => {
